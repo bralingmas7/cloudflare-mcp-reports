@@ -1,0 +1,62 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+REPO="$HOME/cloudflare-mcp-reports"
+WATCH="$REPO/reports"
+
+if [ ! -d "$REPO/.git" ]; then
+    echo "ERROR: Repository Git tidak ditemukan"
+    exit 1
+fi
+
+if ! command -v inotifywait >/dev/null 2>&1; then
+    echo "ERROR: inotifywait tidak tersedia"
+    exit 1
+fi
+
+if [ ! -d "$WATCH" ]; then
+    echo "ERROR: Folder reports tidak ditemukan"
+    exit 1
+fi
+
+echo "======================================"
+echo " CLOUDFLARE REPORT AUTO PUSH AKTIF"
+echo " Memantau: $WATCH"
+echo " Format: .md dan .txt"
+echo "======================================"
+
+inotifywait -m -r -e close_write -e moved_to \
+    --format '%w%f' "$WATCH" |
+while IFS= read -r SOURCE; do
+
+    [ -f "$SOURCE" ] || continue
+
+    case "$SOURCE" in
+        *.md|*.txt) ;;
+        *) continue ;;
+    esac
+
+    REL="${SOURCE#"$REPO"/}"
+
+    sleep 1
+
+    cd "$REPO" || continue
+
+    git add -- "$REL"
+
+    if git diff --cached --quiet; then
+        continue
+    fi
+
+    echo "Laporan berubah: $REL"
+
+    if ! git commit -m "Auto update report: $REL"; then
+        echo "GAGAL COMMIT: $REL"
+        continue
+    fi
+
+    if git push origin main; then
+        echo "BERHASIL PUSH: $REL"
+    else
+        echo "GAGAL PUSH: Periksa koneksi GitHub"
+    fi
+done
